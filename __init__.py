@@ -49,6 +49,150 @@ bl_info = {
 
 
 # -------------------------------------------------------------------
+# Proton / Wine compatibility helpers for Linux (Arch-based distros)
+# -------------------------------------------------------------------
+
+def _find_steam_root():
+    home = os.path.expanduser("~")
+    candidates = [
+        os.path.join(home, ".local", "share", "Steam"),
+        os.path.join(home, ".steam", "steam"),
+        os.path.join(home, ".steam", "root"),
+        os.path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+    ]
+    for path in candidates:
+        if os.path.isdir(path):
+            return os.path.realpath(path)
+    return None
+
+
+def _find_proton_binary():
+    # 1. Check umu-run (umu-launcher from Arch/AUR)
+    umu = shutil.which("umu-run")
+    if umu:
+        return ("umu", umu, None)
+
+    # 2. Check proton directly in PATH
+    proton_in_path = shutil.which("proton")
+    if proton_in_path:
+        return ("proton", proton_in_path, _find_steam_root())
+
+    home = os.path.expanduser("~")
+    steam_root = _find_steam_root()
+    steam_libraries = []
+    if steam_root:
+        steam_libraries.append(steam_root)
+        vdf_path = os.path.join(steam_root, "steamapps", "libraryfolders.vdf")
+        if os.path.isfile(vdf_path):
+            try:
+                with open(vdf_path, "r", encoding="utf-8", errors="ignore") as f:
+                    for lib_path in re.findall(r'"path"\s+"([^"]+)"', f.read()):
+                        lib_real = os.path.realpath(lib_path)
+                        if os.path.isdir(lib_real) and lib_real not in steam_libraries:
+                            steam_libraries.append(lib_real)
+            except Exception:
+                pass
+
+    proton_candidates = []
+
+    # Check Steam library common/Proton* directories
+    for lib in steam_libraries:
+        common_dir = os.path.join(lib, "steamapps", "common")
+        if os.path.isdir(common_dir):
+            try:
+                for entry in os.listdir(common_dir):
+                    if "proton" in entry.lower():
+                        p_bin = os.path.join(common_dir, entry, "proton")
+                        if os.path.isfile(p_bin) and os.access(p_bin, os.X_OK):
+                            proton_candidates.append((entry, p_bin))
+            except Exception:
+                pass
+
+    # Check custom compatibilitytools.d (e.g. proton-ge-custom-bin from AUR, ProtonUp-Qt)
+    compat_dirs = [
+        os.path.join(home, ".local", "share", "Steam", "compatibilitytools.d"),
+        os.path.join(home, ".steam", "root", "compatibilitytools.d"),
+        os.path.join(home, ".steam", "steam", "compatibilitytools.d"),
+        "/usr/share/steam/compatibilitytools.d",
+        os.path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "compatibilitytools.d"),
+    ]
+    for cdir in compat_dirs:
+        if os.path.isdir(cdir):
+            try:
+                for entry in os.listdir(cdir):
+                    p_bin = os.path.join(cdir, entry, "proton")
+                    if os.path.isfile(p_bin) and os.access(p_bin, os.X_OK):
+                        proton_candidates.append((entry, p_bin))
+            except Exception:
+                pass
+
+    if proton_candidates:
+        def sort_key(item):
+            name = item[0].lower()
+            if "experimental" in name:
+                return (2, [9999])
+            nums = [int(n) for n in re.findall(r"\d+", name)]
+            return (1 if "ge" not in name else 0, nums)
+
+        proton_candidates.sort(key=sort_key, reverse=True)
+        return ("proton", proton_candidates[0][1], steam_root)
+
+    return None
+
+
+def _find_wine_binary():
+    for name in ("wine", "wine64"):
+        w = shutil.which(name)
+        if w:
+            return ("wine", w, None)
+    return None
+
+
+def get_compatibility_runner():
+    """Return (kind, binary_path, steam_root) for native Windows, Proton, or Wine."""
+    if os.name == "nt":
+        return ("native", None, None)
+    proton = _find_proton_binary()
+    if proton:
+        return proton
+    wine = _find_wine_binary()
+    if wine:
+        return wine
+    return None
+
+
+def build_compat_command(runner, exe_path, args):
+    kind, bin_path, steam_root = runner
+    env = os.environ.copy()
+    if kind == "native":
+        return [exe_path] + args, env
+
+    if kind == "umu":
+        env.setdefault("WINEPREFIX", os.path.join(os.path.expanduser("~"), ".local", "share", "blender_mof_umu"))
+        os.makedirs(env["WINEPREFIX"], exist_ok=True)
+        return [bin_path, exe_path] + args, env
+
+    if kind == "proton":
+        compat_data = os.path.join(os.path.expanduser("~"), ".local", "share", "blender_mof_proton")
+        os.makedirs(compat_data, exist_ok=True)
+        env["STEAM_COMPAT_DATA_PATH"] = compat_data
+        if steam_root:
+            env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = steam_root
+        else:
+            fallback_client = os.path.join(os.path.expanduser("~"), ".local", "share", "Steam")
+            os.makedirs(fallback_client, exist_ok=True)
+            env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = fallback_client
+        env.setdefault("WINEDEBUG", "-all")
+        return [bin_path, "run", exe_path] + args, env
+
+    if kind == "wine":
+        env.setdefault("WINEDEBUG", "-all")
+        return [bin_path, exe_path] + args, env
+
+    raise RuntimeError("No compatible runner (Proton or Wine) found")
+
+
+# -------------------------------------------------------------------
 # EnumProperty for UV map selection
 # -------------------------------------------------------------------
 
@@ -426,6 +570,14 @@ class MOFAddonPreferences(AddonPreferences):
         layout = self.layout
         layout.prop(self, "executable_path")
         layout.label(text=f"Zip Version: {self.version}")
+        if os.name != "nt":
+            runner = get_compatibility_runner()
+            if runner:
+                kind, bin_path, _ = runner
+                label = os.path.basename(os.path.dirname(bin_path)) if kind == "proton" else os.path.basename(bin_path)
+                layout.label(text=f"Compatibility Runner: {kind.upper()} ({label})", icon='CHECKMARK')
+            else:
+                layout.label(text="Neither Proton nor Wine found (install Steam/Proton or wine)", icon='ERROR')
         if not self.executable_path or not os.path.exists(bpy.path.abspath(self.executable_path)):
             layout.label(text="Please download MinistryOfFlat from:", icon='INFO')
             layout.operator("wm.url_open", text="https://www.quelsolaar.com/ministry_of_flat/", icon='URL').url = "https://www.quelsolaar.com/ministry_of_flat/"
@@ -445,6 +597,11 @@ class AutoUVOperator(Operator):
         prefs = context.preferences.addons[__package__].preferences
         if not prefs.executable_path:
             cls.poll_message_set("MinistryOfFlat zip path not set in addon preferences")
+            return False
+
+        # 0.5) on non-Windows, ensure Proton or Wine is available
+        if os.name != "nt" and get_compatibility_runner() is None:
+            cls.poll_message_set("Neither Proton nor Wine was found on this system")
             return False
             
         # 1) must have at least one mesh selected...
@@ -502,6 +659,11 @@ class AutoUVOperator(Operator):
         global last_target_uv_map
         last_target_uv_map = context.scene.mof_properties.target_uv_map
 
+        runner = get_compatibility_runner()
+        if runner is None:
+            self.report({'ERROR'}, "Neither Proton nor Wine was found. Install Steam/Proton or Wine.")
+            return {"CANCELLED"}
+
         # Store the previous mode (default to 'OBJECT' if no active object)
         previous_mode = context.active_object.mode if context.active_object else 'OBJECT'
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -530,18 +692,13 @@ class AutoUVOperator(Operator):
         for root, dirs, files in os.walk(extract_path):
             for file in files:
                 candidate = os.path.join(root, file)
-                if os.name == "nt":
-                    lower = file.lower()
-                    if lower == "unwrapconsole3.exe":
-                        exe = candidate
-                        break
-                    elif lower.endswith(".exe") and exe is None:
-                        exe = candidate
-                else:
-                    if os.access(candidate, os.X_OK) and not os.path.isdir(candidate):
-                        exe = candidate
-                        break
-            if exe:
+                lower = file.lower()
+                if lower == "unwrapconsole3.exe":
+                    exe = candidate
+                    break
+                elif lower.endswith(".exe") and exe is None:
+                    exe = candidate
+            if exe and os.path.basename(exe).lower() == "unwrapconsole3.exe":
                 break
         
         if not exe:
@@ -643,7 +800,7 @@ class AutoUVOperator(Operator):
             bpy.data.objects.remove(temp_obj, do_unlink=True)
 
             # Build command
-            cmd = [exe, in_path, out_path]
+            exe_args = [in_path, out_path]
             params = [
                 ("-RESOLUTION", str(props.resolution)),
                 ("-SEPARATE", "TRUE" if props.separate_hard_edges else "FALSE"),
@@ -691,10 +848,19 @@ class AutoUVOperator(Operator):
                 ("-VALIDATE", "TRUE" if props.validate else "FALSE"),
             ]
             for tup in params:
-                cmd.extend(tup)
+                exe_args.extend(tup)
+
+            cmd, run_env = build_compat_command(runner, exe, exe_args)
 
             try:
-                result = subprocess.run(cmd, capture_output=True, text=True)
+                result = subprocess.run(
+                    cmd,
+                    env=run_env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
                 if result.returncode != 0:
                     if not (os.path.exists(out_path) and os.path.getsize(out_path) > 0):
                         self.report({'ERROR'}, f"External tool failed on {original_obj.name}")
@@ -831,31 +997,36 @@ class MOFMOFPanel(Panel):
             layout.prop(prefs, "executable_path")
         else:
             layout.label(text=f"Zip Version: {prefs.version}")
-        
+
         if os.name != "nt":
-            layout.label(text="UV Unwrapping is only available on Windows", icon='ERROR')
-        else:
-            box = layout.box()
-            box.label(text="General Settings", icon='WORLD')
-            for attr in ("resolution", "separate_hard_edges", "separate_marked_edges", "aspect",
-                         "overlap_identical", "overlap_mirrored", "world_scale", "texture_density"):
-                row = box.row()
-                row.prop(props, attr)
-            box.prop(props, "pixel_padding")
-            
-            if context.object and context.object.type == 'MESH':
-                box.prop_search(
-                    context.scene.mof_properties,
-                    "target_uv_map",
-                    context.object.data,
-                    "uv_layers",
-                    text="Target UV Map"
-                )
+            runner = get_compatibility_runner()
+            if runner:
+                kind, bin_path, _ = runner
+                label = os.path.basename(os.path.dirname(bin_path)) if kind == "proton" else os.path.basename(bin_path)
+                layout.label(text=f"Runner: {kind.upper()} ({label})", icon='CHECKMARK')
             else:
-                box.prop(context.scene.mof_properties, "target_uv_map", text="Target UV Map")
+                layout.label(text="Neither Proton nor Wine found", icon='ERROR')
 
+        box = layout.box()
+        box.label(text="General Settings", icon='WORLD')
+        for attr in ("resolution", "separate_hard_edges", "separate_marked_edges", "aspect",
+                     "overlap_identical", "overlap_mirrored", "world_scale", "texture_density"):
+            row = box.row()
+            row.prop(props, attr)
+        box.prop(props, "pixel_padding")
+        
+        if context.object and context.object.type == 'MESH':
+            box.prop_search(
+                context.scene.mof_properties,
+                "target_uv_map",
+                context.object.data,
+                "uv_layers",
+                text="Target UV Map"
+            )
+        else:
+            box.prop(context.scene.mof_properties, "target_uv_map", text="Target UV Map")
 
-            layout.operator(AutoUVOperator.bl_idname, icon='MOD_UVPROJECT')
+        layout.operator(AutoUVOperator.bl_idname, icon='MOD_UVPROJECT')
         
 
 class MOFDebugPanel(Panel):
