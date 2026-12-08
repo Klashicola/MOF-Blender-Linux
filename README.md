@@ -37,4 +37,8 @@ Instead of blocking non-Windows systems, `MOF_Linux` extracts `unwrapconsole3.ex
 
 - **Original Blender Wrapper:** [Ultikynnys/MOF-Blender](https://github.com/Ultikynnys/MOF-Blender)
 - **Ministry of Flat Unwrapper:** Eskil Steenberg ([Quel Solaar](https://www.quelsolaar.com/))
-- **Linux Proton/Wine Fork:** **cylinda** — report bugs on Twitter or Discord.
+- **Linux Proton/Wine Fork:** **Mx.Cylinda/cylindasan** — report bugs on Twitter or Discord.
+- **Wine:** [WineHQ](https://www.winehq.org/) (Alexandre Julliard & Wine contributors)
+- **Proton:** [Valve Software](https://github.com/ValveSoftware/Proton) & [CodeWeavers](https://www.codeweavers.com/)
+- **UMU Launcher & Proton-GE:** [Open Wine Components](https://openwinecomponents.org/) (Thomas "GloriousEggroll" Crider & contributors — [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher))
+- **AI-Assisted Code:** Gemini
