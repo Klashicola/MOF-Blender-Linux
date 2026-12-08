@@ -1,68 +1,40 @@
-# MinistryOfBlender
-A Blender Addon wrapper for the [MinistryOfFlat](https://www.quelsolaar.com/ministry_of_flat/) Unwrapper
+# MOF_Linux
 
-## What is this?
+A Linux-compatible fork of [Ultikynnys/MOF-Blender](https://github.com/Ultikynnys/MOF-Blender) that enables **Ministry of Flat (MOF)** UV unwrapping inside Blender on Arch-based Linux distributions using **Proton** or **Wine**.
 
-MinistryOfBlender is a Blender addon that integrates the powerful MinistryOfFlat UV unwrapping tool directly into Blender's workflow. It provides a seamless bridge between Blender and MOF, allowing you to achieve superior UV unwraps with significantly fewer UV islands compared to traditional methods like Smart Unwrap.
+> [!WARNING]
+> **Experimental & AI-Assisted Project**
+> This fork is an experimental wrapper and includes AI-assisted code changes. It is provided as-is for testing and personal workflows—always back up your `.blend` files before running external UV tools.
 
-**Key Benefits:**
-- **Fewer UV Islands:** Dramatically reduces the number of UV islands, making texturing easier and more efficient
-- **Better Texture Density:** Maintains higher pixel density across UV layouts, especially on complex meshes
-- **Works on Any Geometry:** Excellent results on both organic shapes (characters, creatures) and hard surface models (props, architecture)
-- **Integrated Workflow:** Use MOF unwrapping directly from Blender's UV Editing workspace without switching applications
+## How It Works
 
-# Disclaimer
-This addon does **NOT** contain the MinistryOfFlat Tool itself, it is only a wrapper that makes it work with Blender.
+Instead of blocking non-Windows systems, `MOF_Linux` extracts `unwrapconsole3.exe` from your Ministry of Flat `.zip` and runs it automatically through the first available compatibility runner:
 
+1. **`umu-run`** (`umu-launcher` on Arch/AUR)
+2. **`proton`** on `PATH`
+3. **Steam Proton** (scans `~/.local/share/Steam`, `~/.steam/*`, Flatpak Steam, `libraryfolders.vdf`, and `compatibilitytools.d` / `/usr/share/steam/compatibilitytools.d` for Proton-GE)
+4. **Wine fallback** (`wine` or `wine64`) if no Proton installation is found
 
-# Showcase
+## Requirements
 
-#### Male Body | Organic shape
-####  MOF | UV Islands: 35
-#### Smart Unwrap | UV Islands: 241
-Less islands, which is easier to texture
-![](assets/Comparison.png)
+- **Blender 4.4+**
+- **Ministry of Flat** `.zip` (download from [quelsolaar.com/ministry_of_flat](https://www.quelsolaar.com/ministry_of_flat/))
+- **Proton or Wine** on Linux (for example on Arch Linux: Steam with Proton, `umu-launcher`, or `sudo pacman -S wine`)
 
-![](assets/Comparison2.png)
+## Installation
 
+1. Replace `__init__.py` in your `MOF-Blender` addon folder (or install the modified addon in Blender via **Edit → Preferences → Add-ons**).
+2. Open the addon's preferences and set **Executable Zip Path** to your downloaded Ministry of Flat `.zip` file.
+3. Verify the **Compatibility Runner** line shows **PROTON** or **WINE**.
 
-#### Chair | Hard Surface
-#### MOF 180.31px/m @ UV Islands: 334
-#### Smart Unwrap 110.87px/m  @ UV Islands: 1335
+## Usage
 
-At higher counts the island count will negatively impact the texture density as well
+1. Select one or more mesh objects that already have at least one UV map.
+2. Open the **3D Viewport Sidebar (`N`) → Blender MOF**.
+3. Choose your **Target UV Map** and unwrap settings, then click **Auto UV Unwrap**.
 
-![](assets/Comparison3.png)
+## Credits & Bug Reports
 
-
-![](assets/Comparison4.png)
-
-
-# How to use
-
-## Step 1 | Install the addon from the zip file
-
-**Installation:**
-- Download the latest release ZIP from the releases page
-- In Blender, go to Edit > Preferences > Add-ons (or Get Extensions for Blender 4.4+) > Install
-- Select the downloaded ZIP file
-
-![](assets/Step1.png)
-
-
-## Step 2 | Install MOF from the official site [MinistryOfFlat](https://www.quelsolaar.com/ministry_of_flat/)
-
-![](assets/Step2.png)
-
-## Step 3 | Unwrap and Pack
-
-![](assets/step3a.webp)
-
-
-## Optional Step | Use Seams to fix problematic unwraps
-
-![](assets/step4.webp)
-
-
-### You can support me by checking out my other addons❤️
-#### [Blender Marketplace](https://blendermarket.com/creators/ultikynnys)
+- **Original Blender Wrapper:** [Ultikynnys/MOF-Blender](https://github.com/Ultikynnys/MOF-Blender)
+- **Ministry of Flat Unwrapper:** Eskil Steenberg ([Quel Solaar](https://www.quelsolaar.com/))
+- **Linux Proton/Wine Fork:** **cylinda** — report bugs on Twitter or Discord.
